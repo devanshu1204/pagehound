@@ -1,4 +1,4 @@
-# Modus — Multi-Agent System for Long Document Intelligence (No RAG)
+Multi-Agent System for Long Document Intelligence (No RAG)
 
 A multi-agent system that answers complex questions over a ~500+ page scanned document **without retrieval-based methods** (no vector DBs, no embeddings, no similarity search), under a strict **128K token context budget per agent**.
 
