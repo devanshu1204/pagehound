@@ -1,10 +1,10 @@
 ---
 name: build-langgraph-agent
-description: Use when scaffolding a new LangGraph + LangChain agent in this monorepo (e.g. `projects/inv-v2-*-agent`). Reproduces the production-grade architecture used by `inv-v2-checklist-agent`: a multi-agent StateGraph with explicit ToolNodes, typed state with custom reducers, RabbitMQ + Redis driven sub-run orchestration, idempotent execution, and LiteLLM-backed LLM with retry. Apply this skill when the user asks to "create a new agent", "scaffold an agent service", "add a new agent under projects/", or asks for the conventions used by the checklist agent.
+description: Use when scaffolding a new LangGraph + LangChain agent in this monorepo (e.g. `projects/*-agent`). Reproduces the production-grade architecture used by `example-agent`: a multi-agent StateGraph with explicit ToolNodes, typed state with custom reducers, RabbitMQ + Redis driven sub-run orchestration, idempotent execution, and LiteLLM-backed LLM with retry. Apply this skill when the user asks to "create a new agent", "scaffold an agent service", "add a new agent under projects/", or asks for the conventions used by the example agent.
 ---
-# Build a LangGraph Agent (Onfinance Investigation v2)
+# Build a LangGraph Agent
 
-This skill encodes the architecture and production decisions that `projects/inv-v2-checklist-agent` is built on. Use it as the blueprint when scaffolding a new agent service in this monorepo. The reference implementation lives at `projects/inv-v2-checklist-agent/`; mirror its structure unless the user explicitly asks to deviate.
+This skill encodes the architecture and production decisions that `projects/example-agent` is built on. Use it as the blueprint when scaffolding a new agent service in this monorepo. The reference implementation lives at `projects/example-agent/`; mirror its structure unless the user explicitly asks to deviate.
 
 The goal is **not** to copy files verbatim — copy *structure, contracts, and patterns*. Rename modules and state keys to match the new agent's domain.
 
@@ -15,12 +15,12 @@ The goal is **not** to copy files verbatim — copy *structure, contracts, and p
 Every agent service in this monorepo follows this layout. Create these directories/files even if some start empty:
 
 ```
-projects/inv-v2-<name>-agent/
+projects/<name>-agent/
 ├── main.py                       # Thin entrypoint -> services.run_service.main
 ├── langgraph.json                # LangGraph CLI config: {"graphs": {"agent": "./agent/agent.py:app"}, "env": ".env"}
-├── requirements.txt              # Pin versions; copy from checklist-agent and adjust
+├── requirements.txt              # Pin versions; copy from example-agent and adjust
 ├── Dockerfile                    # python:3.11.14-slim, CMD ["python", "main.py"]
-├── build-and-push.sh             # ECR build/push + kubectl rollout (mirror checklist-agent)
+├── build-and-push.sh             # ECR build/push + kubectl rollout (mirror example-agent)
 ├── .dockerignore
 ├── .gitignore
 ├── .env                          # Never commit secrets; loaded via python-dotenv
@@ -335,7 +335,7 @@ def _build_command(state, tool_call_id, content, extra_updates=None):
 - **`__getattr__` delegation** lets the wrapper transparently expose anything else `ChatOpenAI` provides.
 - **Retryable errors:** `RateLimitError` always; `APIError` only when `status_code in [429, 500, 502, 503, 504]`. Everything else raises immediately.
 
-Copy `utils/llm.py` from `inv-v2-checklist-agent` verbatim. Do not edit the retry logic without explicit reason.
+Copy `utils/llm.py` from `example-agent` verbatim. Do not edit the retry logic without explicit reason.
 
 ---
 
@@ -400,7 +400,7 @@ This is the part most agent tutorials skip. The graph is invoked by a RabbitMQ c
 - **All sub-run status updates go through a Lua script.** The script atomically reads the workflow JSON, mutates one sub-run, recalculates rollup status, writes back. This eliminates the race where two sub-runs finish concurrently and one stomps on the other.
 - **`create_run_if_not_exists` uses SETNX** for idempotent run creation.
 - **TTL on every key** (`REDIS_KEY_TTL`, default 24h) so crashed workflows don't leak.
-- **Priority interrupt:** a global `checklist:priority_interrupt` key with no TTL — set when the high-priority consumer starts processing, cleared in a `finally` block. Stale flags from crashes are cleared once on startup.
+- **Priority interrupt:** a global `agent:priority_interrupt` key with no TTL — set when the high-priority consumer starts processing, cleared in a `finally` block. Stale flags from crashes are cleared once on startup.
 - **`mark_subruns_interrupted`** flips pending sub-runs to `interrupted` so the next message for the same `run_id` can resume them.
 
 ### `rabbitmq_consumer.py` — orchestration
@@ -469,7 +469,7 @@ All node/tool HTTP calls to the CRUD service go through this client (or the sync
 When asked to create a new agent, follow this order:
 
 1. **Confirm domain shape.** What are the per-sub-run identifiers (analogue of `entity_id`/`checklist_item_id`)? What is the final result (analogue of `is_compliant.findings`)? How many LLM agents are in the graph?
-2. **Copy `inv-v2-checklist-agent/`** as the starting skeleton — duplicate the directory, then rename module-level identifiers.
+2. **Copy `example-agent/`** as the starting skeleton — duplicate the directory, then rename module-level identifiers.
 3. **Edit `agent/state.py` first.** Define the `TypedDict`, the result types, and reducers. Resist the urge to skip reducers — they're load-bearing.
 4. **Stub each node and tool** with the correct signature and `current_agent` wiring before filling in business logic.
 5. **Wire `agent/agent.py`** and run `langgraph dev` against a hand-crafted initial state to verify routing.
@@ -482,4 +482,4 @@ When asked to create a new agent, follow this order:
 
 ## 13. Reference
 
-The canonical implementation is `projects/inv-v2-checklist-agent/`. When in doubt, read that source. Any deviation from the patterns above should be justified and called out in the new agent's `README.md`.
+The canonical implementation is `projects/example-agent/`. When in doubt, read that source. Any deviation from the patterns above should be justified and called out in the new agent's `README.md`.
