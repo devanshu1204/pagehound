@@ -18,7 +18,7 @@ LITELLM_API_KEY = os.getenv("LITELLM_API_KEY")
 # Shared: MongoDB (typed PyMongo helpers used by both pipelines)
 # ---------------------------------------------------------------------------
 MONGODB_URI = os.getenv("MONGODB_URI")
-MONGODB_DB = os.getenv("MONGODB_DB", "modus")
+MONGODB_DB = os.getenv("MONGODB_DB", "doc_qa")
 MONGODB_SEGMENTS_COLLECTION = os.getenv("MONGODB_SEGMENTS_COLLECTION", "segments")
 MONGODB_SECTIONS_COLLECTION = os.getenv("MONGODB_SECTIONS_COLLECTION", "sections")
 MONGODB_CHAPTERS_COLLECTION = os.getenv("MONGODB_CHAPTERS_COLLECTION", "chapters")

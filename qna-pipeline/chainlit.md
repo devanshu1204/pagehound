@@ -1,4 +1,4 @@
-# Modus QnA — Chainlit observer
+# Document QnA — Chainlit observer
 
 Watch the supervisor's calls into the Global Reasoning Agent and every nested sub-agent stream as collapsible tool steps.
 

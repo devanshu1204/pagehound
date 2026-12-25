@@ -1,6 +1,6 @@
-Multi-Agent System for Long Document Intelligence (No RAG)
+# Multi-Agent System for Long Document Intelligence (No RAG)
 
-A multi-agent system that answers complex questions over a ~500+ page scanned document **without retrieval-based methods** (no vector DBs, no embeddings, no similarity search), under a strict **128K token context budget per agent**.
+A multi-agent system that answers complex questions over long documents (tested on about 340 pages) **without retrieval-based methods** (no vector DBs, no embeddings, no similarity search), under a strict **128K token context budget per agent**.
 
 Instead of RAG, the system takes a **Claude-Code-style grep + ReAct** approach: cheap structured aggregates for orientation, literal grep over preprocessed markdown for grounding, and a deep hierarchy of agents that spawn parallel sub-agents to keep every individual context window small. Multi-hop reasoning emerges from the hierarchy itself — supervisor → orchestrator → parallel workers — rather than from semantic similarity.
 
@@ -10,7 +10,7 @@ Instead of RAG, the system takes a **Claude-Code-style grep + ReAct** approach: 
 
 ## Table of contents
 
-- [Requirements coverage](#requirements-coverage-mapped-from-the-technical-assignment)
+- [What it does](#what-it-does)
 - [Architecture at a glance](#architecture-at-a-glance)
 - [Why no RAG — the Claude-Code-grep approach](#why-no-rag--the-claude-code-grep-approach)
 - [Multi-agent hierarchy (mermaid diagram)](#multi-agent-hierarchy)
@@ -19,31 +19,25 @@ Instead of RAG, the system takes a **Claude-Code-style grep + ReAct** approach: 
 - [Context management strategy](#context-management-strategy)
 - [Upstream: Document Processing](#upstream-document-processing)
 - [Running the pipeline](#running-the-pipeline)
-- [Example queries (3 complex types)](#example-queries-3-complex-types)
+- [Example queries (from real runs)](#example-queries-from-real-runs)
 - [Design tradeoffs](#design-tradeoffs)
 
 ---
 
-## Requirements coverage (mapped from the Technical Assignment)
+## What it does
 
-| Requirement (from the assignment PDF) | How this system satisfies it |
+| Feature | How it works |
 | --- | --- |
-| **§3.1 Open-source models only** | Every agent talks to an LLM through a [LiteLLM proxy](qna-pipeline/utils/llm.py) — the system is model-agnostic and any open-source model (Llama, Qwen, Mistral, DeepSeek, etc.) can be slotted in via `MODEL_NAME` without code changes. |
-| **§3.1 128K context window cap** | No single agent ever sees the full document. Raw page text is held only inside short-lived worker sub-agents; the supervisor and orchestrators see only short worker answers + bounded grep snippets. Every per-agent context window stays well below 128K regardless of document size. See [Context management strategy](#context-management-strategy). |
-| **§3.1 ~500+ page input** | Tested on the ICICI Bank annual report (500+ pages). The architecture is doc-size-agnostic — adding pages adds more sections/chapters in MongoDB and more lines in the preprocessed markdown, but the agent context budgets are unchanged. |
-| **§3.2 Multi-agent design with clearly defined responsibilities** | Three tiers, six distinct agent types, each with a single responsibility: supervisor (routing + synthesis), GRA (reasoning orchestration), Lookup orchestrator (exact-retrieval orchestration), section worker (one section), document agent (chapter aggregates), lookup worker (one focused grep task). See [Agent roles and tools](#agent-roles-and-tools). |
-| **§3.2 No retrieval (no vector DB, no embeddings, no similarity search)** | Grounding is done with **literal regex/substring grep** over the preprocessed markdown plus **typed structured aggregates** in MongoDB. There are zero embeddings anywhere in the codebase. See [Why no RAG](#why-no-rag--the-claude-code-grep-approach). |
-| **§3.3 Handle OCR noise** | OCR runs upstream in the [doc-processing-pipeline](doc-processing-pipeline/), which cleans and normalises the extracted text into a structured markdown with explicit page markers before the QnA pipeline sees it. |
-| **§3.3 No single step exceeds 128K** | Enforced by construction: section workers see one section; the document agent sees only chapter aggregates (~10–20 records); `get_page_text` is hard-capped at 8K tokens per call; `grep` is capped at 20 matches × 200-char snippets per call; the supervisor and orchestrators never receive raw page text. |
-| **§4.1 Document ingestion & logical units** | Upstream pipeline OCRs → cleans → segments → analyses → aggregates. Output: a preprocessed markdown (the grep substrate) and MongoDB collections of `segments`, `sections`, and `chapters` (the structured aggregates). See [Upstream: Document Processing](#upstream-document-processing). |
-| **§4.2 Local understanding** | Section workers and lookup workers operate on a single section or a narrow page range. |
-| **§4.2 Aggregation** | Done **once, upstream**: segments roll up into sections, sections roll up into chapters. The QnA pipeline reads these pre-built aggregates instead of re-aggregating per query. |
-| **§4.2 Global reasoning** | The GRA combines parallel section workers and the document-level chapter agent to reason across the entire document scope. |
-| **§4.3 Progressive context reduction** | Raw OCR text → cleaned markdown → segments → section aggregates → chapter aggregates → short worker answers → supervisor synthesis. Each hop reduces volume by ~5–10× while preserving the structured fields that matter (entities, claims, decisions, risks, contradictions, metrics, quotes). |
-| **§4.4 Query types — full/section summarisation** | `query_document` (full) and `run_section_worker` (per-section), routed through the GRA. |
-| **§4.4 Query types — cross-section comparison** | `plan_sections` produces N parallel `run_section_worker` calls; GRA synthesises the comparison. |
-| **§4.4 Query types — entity / risk / decision extraction** | Already typed fields on every section and chapter aggregate (`key_entities`, `risks`, `decisions`, etc.) — answered by `query_document` against chapters, or by section workers per section. |
-| **§4.4 Query types — inconsistencies / contradictions** | Chapter aggregates carry a typed `contradictions` field, plus `query_document` can compare claims across chapters. Lookup agent verifies the literal wording of conflicting quotes. |
+| **Works with any model** | Every agent talks to an LLM through a [LiteLLM proxy](qna-pipeline/utils/llm.py), so any supported model can be used by setting `MODEL_NAME`, with no code changes. |
+| **Handles documents longer than the context window** | No single agent sees the full document. Raw page text stays inside short-lived worker sub-agents, so each agent stays well below 128K tokens. Tested on a public bank annual report of about 340 pages. |
+| **Multi-agent by design** | Three tiers and six agent types, each with one responsibility: supervisor, global reasoning agent (GRA), lookup orchestrator, section worker, document agent and lookup worker. See [Agent roles and tools](#agent-roles-and-tools). |
+| **Verifiable answers, no vector DB** | Answers are grounded with literal regex/substring grep over preprocessed markdown, plus typed aggregates in MongoDB. There are no embeddings. See [Why no RAG](#why-no-rag--the-claude-code-grep-approach). |
+| **Cleans up OCR output** | The [doc-processing-pipeline](doc-processing-pipeline/) turns OCR text into structured markdown with explicit page markers. |
+| **Bounded context by construction** | `get_page_text` is capped at 8K tokens per call and `grep` at 20 matches of 200 characters. The supervisor and orchestrators never receive raw page text in bulk. |
+| **Summaries** | Whole-document summaries through `query_document`, section summaries through `run_section_worker`. |
+| **Comparisons across sections** | `plan_sections` starts parallel section workers and the GRA combines their answers. |
+| **Entities, risks and decisions** | Stored as typed fields on every section and chapter. |
+| **Contradictions** | Chapters carry a typed `contradictions` field, and the lookup agent checks the exact wording of conflicting quotes. |
 
 ---
 
@@ -80,7 +74,7 @@ Each level only ever sees short, bounded outputs from the level below. Raw page 
 
 ## Why no RAG — the Claude-Code-grep approach
 
-The assignment forbids retrieval (vector DBs, embeddings, similarity search). That removes the standard "chunk + embed + nearest-neighbour" crutch. We replace it with the same primitive Claude Code uses to navigate large codebases: **literal `grep` over a flat text substrate, driven by an LLM that decides what to search for and where**.
+This system deliberately avoids vector DBs, embeddings and similarity search. Instead of the standard "chunk + embed + nearest-neighbour" approach, it uses the same primitive Claude Code uses to navigate large codebases: **literal `grep` over a flat text substrate, driven by an LLM that decides what to search for and where**.
 
 **Two grounding substrates, no embeddings:**
 
@@ -379,30 +373,17 @@ layer, so chats survive restarts.
 
 ---
 
-## Example queries (3 complex types)
+## Example queries (from real runs)
 
-> **Status: placeholders.** Sample queries and expected routing are sketched below. Real run traces and outputs to be filled in after a fresh end-to-end run.
+Full traces are in [Agent-Traces/](Agent-Traces/).
 
-### 1. Cross-section comparison
-**Query:** _TODO — e.g. "Compare the risk factors discussed in the credit-risk section vs the operational-risk section. Where do they agree, where do they diverge?"_
+| Question | Routing | Time | LLM calls |
+| --- | --- | --- | --- |
+| Compare the credit risk approach in the Risk Management chapter vs. the disclosures in the Auditor's Report. | Supervisor → GRA → `plan_sections` → 4 section workers | 357 s | 26 |
+| Two dates are given for the same acquisition. Where does each appear, and which is right? (shortened) | Supervisor → lookup → 4 lookup workers | 62 s | 18 |
+| What is supply chain financing in the document? | Supervisor → lookup → 1 lookup worker | 32 s | 7 |
 
-**Expected routing:** Supervisor → GRA → `plan_sections` → 2 parallel `run_section_worker` calls → GRA synthesises the comparison.
-
-**Run trace:** _TODO — paste output from a real run_
-
-### 2. Doc-wide entity / risk extraction
-**Query:** _TODO — e.g. "List every distinct risk the document discloses, grouped by category, with the page where each is first introduced."_
-
-**Expected routing:** Supervisor → GRA → `query_document` (chapter aggregates) → optional `grep` to confirm pages → synthesis.
-
-**Run trace:** _TODO — paste output from a real run_
-
-### 3. Inconsistency / contradiction identification (with verbatim citation)
-**Query:** _TODO — e.g. "Does the document contradict itself anywhere on capital-adequacy guidance? If yes, quote both passages with page numbers."_
-
-**Expected routing:** Supervisor → GRA → `query_document` (chapter `contradictions` field) or fan-out → Supervisor → `lookup` → parallel `run_lookup_worker` to fetch the two verbatim quotes → synthesis.
-
-**Run trace:** _TODO — paste output from a real run_
+In the second run, the system traced the conflict to a single table on page 332. The footnote on that same page gives the other date, which the rest of the report also uses.
 
 ---
 
@@ -415,7 +396,7 @@ The 128K budget is at query time. Re-aggregating segments-to-chapters every ques
 Reasoning and exact-retrieval have different cost shapes. The Lookup orchestrator deliberately has no `grep` / `get_page_text` — heavy reading lives in workers — so it stays small even on adversarial multi-target questions. Folding everything into the GRA would either bloat the GRA's tool surface or force it to serialise lookup work.
 
 **Why grep instead of vector search?**
-The assignment forbids retrieval, but more importantly: with a clean preprocessed markdown and an LLM that can pick its own search patterns (literal phrase, regex, page filter), grep gives **verifiable, line-grounded answers** that don't depend on an embedding model's notion of similarity. This is the same trick that lets Claude Code navigate million-line codebases without an index.
+With a clean preprocessed markdown and an LLM that can pick its own search patterns (literal phrase, regex, page filter), grep gives **verifiable, line-grounded answers** that don't depend on an embedding model's notion of similarity. This is the same trick that lets Claude Code navigate million-line codebases without an index.
 
 **Why expose sub-agents as tools instead of using LangGraph subgraphs?**
 Tools are the cleanest way to expose a "fire-and-forget self-contained agent" abstraction to a parent. The parent never sees the child's intermediate state; it only sees the final string. This makes the parallel fan-out (multiple `run_section_worker` calls in one assistant turn) trivial.

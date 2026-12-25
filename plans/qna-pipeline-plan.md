@@ -2,7 +2,7 @@
 
 ## Context
 
-The technical assignment requires a multi-agent QnA system over 500+ page scanned PDFs with:
+Goal: a multi-agent QnA system over 500+ page scanned PDFs with:
 - **128K-token context cap per pipeline step** (hard limit)
 - **No RAG**: no vector DB, no similarity search, no embedding-based retrieval
 - **Three required tiers**: Local Understanding, Aggregation, Global Reasoning

@@ -1,4 +1,4 @@
-"""Trace recorder for Modus QnA runs.
+"""Trace recorder for Document QnA runs.
 
 Consumes `astream_events(version="v2")` events from the compiled supervisor
 graph and produces:

@@ -1,4 +1,4 @@
-"""Chainlit UI for the Modus QnA supervisor graph.
+"""Chainlit UI for the Document QnA supervisor graph.
 
 Run with:
     chainlit run chainlit_app/app.py -w   # from inside qna-pipeline/
@@ -25,7 +25,7 @@ from typing import Any, Optional
 
 # Make sibling packages importable when chainlit invokes this file directly.
 # - _PIPELINE_DIR (qna-pipeline/) exposes the `qna_pipeline` package.
-# - _REPO_ROOT (the Modus root) exposes the shared `config` and `utils` packages.
+# - _REPO_ROOT (the repo root) exposes the shared `config` and `utils` packages.
 _PIPELINE_DIR = Path(__file__).resolve().parent.parent
 _REPO_ROOT = _PIPELINE_DIR.parent
 for _p in (_REPO_ROOT, _PIPELINE_DIR):
@@ -90,9 +90,9 @@ async def on_chat_start() -> None:
     ).send()
 
     await cl.Message(
-        author="Modus",
+        author="Doc Agent",
         content=(
-            "**Modus QnA — Chainlit observer**\n\n"
+            "**Document QnA — Chainlit observer**\n\n"
             "Open the settings panel (cog icon) to set `document_id` and / or "
             "`pageindex_doc_id`, then ask a question. You can also paste a full "
             "JSON payload as your message, e.g.\n"
@@ -120,13 +120,13 @@ async def on_message(message: cl.Message) -> None:
 
     if not payload.get("question"):
         await cl.Message(
-            author="Modus",
+            author="Doc Agent",
             content="Provide a question — either as plain text or in a JSON payload.",
         ).send()
         return
     if not (payload.get("document_id") or payload.get("pageindex_doc_id")):
         await cl.Message(
-            author="Modus",
+            author="Doc Agent",
             content=(
                 "I need at least one of `document_id` or `pageindex_doc_id` to "
                 "route the query. Set it in the settings panel (cog icon) or "
@@ -178,7 +178,7 @@ async def on_message(message: cl.Message) -> None:
     except Exception as e:
         log.exception("run failed")
         await cl.Message(
-            author="Modus",
+            author="Doc Agent",
             content=f"**Run failed:** `{type(e).__name__}: {e}`",
         ).send()
 
@@ -188,9 +188,9 @@ async def on_message(message: cl.Message) -> None:
     # Send the final answer AFTER the stream finishes so it lands below the
     # nested tool/LLM steps that streamed in during the run, then the token
     # table below that.
-    await cl.Message(author="Modus", content=final_answer).send()
+    await cl.Message(author="Doc Agent", content=final_answer).send()
     await cl.Message(
-        author="Modus",
+        author="Doc Agent",
         content=recorder.format_summary_markdown(trace),
     ).send()
 

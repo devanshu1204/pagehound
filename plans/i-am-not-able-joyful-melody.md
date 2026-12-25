@@ -230,7 +230,7 @@ The existing `langgraph dev` workflow continues to work in parallel — the two 
 ## Phase 2 (only if Phase 1 needs polish)
 
 - **Replace LangChain event labels with custom human-friendly payloads**: instrument the 4 tool files with `langgraph.config.get_stream_writer()` to emit events like `{"label": "Searching for 'risk' across sections...", "agent": "GRA"}`. Render those preferentially in the renderer, fall back to raw LangChain events. ~30 LOC per tool, shared helper in `qna_pipeline/tools/_stream_events.py`.
-- **Enable LangSmith** by setting `LANGSMITH_TRACING=true`, `LANGSMITH_API_KEY=...`, `LANGSMITH_PROJECT=modus-qna` in `.env` — gives a replayable hierarchical trace tree on smith.langchain.com, no code changes. `langsmith==0.8.3` is already in `requirements.txt`.
+- **Enable LangSmith** by setting `LANGSMITH_TRACING=true`, `LANGSMITH_API_KEY=...`, `LANGSMITH_PROJECT=doc-qa` in `.env` — gives a replayable hierarchical trace tree on smith.langchain.com, no code changes. `langsmith==0.8.3` is already in `requirements.txt`.
 - **Embed token streaming** for the supervisor's final-answer turn only (not nested LLM calls) by filtering `on_chat_model_stream` events where `parent_ids[-1]` matches the supervisor node — gives a typing effect on the final answer without 100x'ing event volume.
 - **Move transport to LangGraph SDK over HTTP** if you ever want to host Chainlit and the graph as separate services.
 
